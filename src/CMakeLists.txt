@@ -1,3 +1,5 @@
+# Modified December 2026 by Praneel7015 (with an AI assistant, Anthropic's Claude)
+# for the ST7735 handheld port; see README-st7735.md.
 if (PICO_SDK)
     set(BINARIES doom)
 else()
@@ -510,11 +512,6 @@ function(add_doom_tiny SUFFIX RENDER_LIB)
         USE_DIRECT_MIDI_LUMP=1
 
         NO_USE_NET=1 # standard networking
-        USE_PICO_NET=1
-        # for vgaboard
-        PICO_DEFAULT_I2C=1
-        PICO_DEFAULT_I2C_SDA_PIN=18
-        PICO_DEFAULT_I2C_SCL_PIN=19
 
         #NO_USE_LOAD=1
         #NO_USE_SAVE=1
@@ -579,6 +576,18 @@ function(add_doom_tiny SUFFIX RENDER_LIB)
     endif()
     if (FORCE_DEBUG)
         target_compile_options(doom_tiny${SUFFIX} PRIVATE -g)
+    endif()
+    if (SUFFIX MATCHES "st7735")
+        # Pico-GB handheld: GP18/19 are the display's SPI, so no I2C link play
+        target_compile_definitions(doom_tiny${SUFFIX} PRIVATE USE_PICO_NET=0)
+    else()
+        target_compile_definitions(doom_tiny${SUFFIX} PRIVATE
+            USE_PICO_NET=1
+            # for vgaboard
+            PICO_DEFAULT_I2C=1
+            PICO_DEFAULT_I2C_SDA_PIN=18
+            PICO_DEFAULT_I2C_SCL_PIN=19
+        )
     endif()
     target_link_libraries(doom_tiny${SUFFIX} PRIVATE ${RENDER_LIB})
     set(PICO_HACK 0)
@@ -660,6 +669,44 @@ if (PICO_SDK)
                 TINY_WAD_ADDR=0x10048000
                 )
     endif()
+
+    # Pico-GB handheld with a 1.8" ST7735 (+ SD slot) instead of VGA:
+    # buttons GP2-9, display SPI0 GP17-22, I2S GP26-28. See README-st7735.md.
+    set(DOOM_ST7735_DEFS
+            PICO_ST7735=1
+            PICO_GB_BUTTONS=1
+            PICO_GB_PIN_UP=2 PICO_GB_PIN_DOWN=3 PICO_GB_PIN_LEFT=4 PICO_GB_PIN_RIGHT=5
+            PICO_GB_PIN_A=6 PICO_GB_PIN_B=7 PICO_GB_PIN_SELECT=8 PICO_GB_PIN_START=9
+            PICO_AUDIO_I2S_DATA_PIN=26
+            PICO_AUDIO_I2S_CLOCK_PIN_BASE=27
+            # Doom builds its palette with the scanvideo pixel macros:
+            # make them produce the panel's RGB565 directly
+            PICO_SCANVIDEO_PIXEL_RSHIFT=11 PICO_SCANVIDEO_PIXEL_GSHIFT=5 PICO_SCANVIDEO_PIXEL_BSHIFT=0
+            PICO_SCANVIDEO_PIXEL_RCOUNT=5 PICO_SCANVIDEO_PIXEL_GCOUNT=6 PICO_SCANVIDEO_PIXEL_BCOUNT=5
+    )
+    # <name>_st7735: flash on its own (BOOTSEL), WAD flashed separately.
+    # <name>_st7735_loader: runs behind the SD boot loader (Pico-GB repo,
+    # loader/); tools/make_game_uf2.py packs it with the WAD for the SD card.
+    include(${CMAKE_CURRENT_LIST_DIR}/pico/handheld/cmake/handheld_app.cmake)
+    foreach(V IN ITEMS "" _nost)
+        foreach(L IN ITEMS "" _loader)
+            set(T doom_tiny${V}_st7735${L})
+            add_doom_tiny(${V}_st7735${L} render_newhope)
+            set_target_properties(${T} PROPERTIES DOOM_NO_SCANVIDEO 1)
+            target_sources(${T} PRIVATE ${CMAKE_CURRENT_LIST_DIR}/pico/st7735.c)
+            target_compile_definitions(${T} PRIVATE ${DOOM_ST7735_DEFS})
+            target_link_libraries(${T} PRIVATE hardware_spi hardware_watchdog)
+            if (V STREQUAL "")
+                target_link_libraries(${T} PRIVATE tiny_settings)
+            endif()
+        endforeach()
+    endforeach()
+    target_compile_definitions(doom_tiny_st7735 PRIVATE TINY_WAD_ADDR=0x10040000)
+    target_compile_definitions(doom_tiny_nost_st7735 PRIVATE TINY_WAD_ADDR=0x10048000)
+    target_compile_definitions(doom_tiny_st7735_loader PRIVATE TINY_WAD_ADDR=0x10042000)
+    handheld_app(doom_tiny_st7735_loader DATA_START 0x10042000)
+    target_compile_definitions(doom_tiny_nost_st7735_loader PRIVATE TINY_WAD_ADDR=0x1004A000)
+    handheld_app(doom_tiny_nost_st7735_loader DATA_START 0x1004A000)
 endif()
 
 

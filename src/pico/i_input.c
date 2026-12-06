@@ -1,3 +1,5 @@
+// Modified December 2026 by Praneel7015 (with an AI assistant, Anthropic's Claude)
+// for the ST7735 handheld port; see README-st7735.md.
 //
 // Copyright(C) 1993-1996 Id Software, Inc.
 // Copyright(C) 2005-2014 Simon Howard
@@ -505,6 +507,106 @@ static void pico_key_up(int scancode, int keysym, int modifiers) {
     }
 }
 
+
+#if PICO_GB_BUTTONS
+// Eight buttons wired as on the Pico-GB handheld: one side to the GPIO, the
+// other to GND (internal pull-ups). SELECT is a shift key for extra actions.
+//   D-pad      move / turn (menus: navigate)
+//   A          fire              (menus: select, "yes")
+//   B          use / open        (menus: back, "no")
+//   START      menu
+//   SELECT + LEFT/RIGHT  strafe        SELECT + UP    automap
+//   SELECT + DOWN        run (hold)    SELECT + A/B   next / previous weapon
+//   SELECT + START       pause
+#include "hardware/gpio.h"
+#include "m_controls.h"
+extern boolean menuactive;
+extern int messageToPrint;
+extern boolean messageNeedsInput;
+
+enum { BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_A, BTN_B, BTN_SELECT, BTN_START, BTN_COUNT };
+static const uint8_t btn_pin[BTN_COUNT] = {
+        PICO_GB_PIN_UP, PICO_GB_PIN_DOWN, PICO_GB_PIN_LEFT, PICO_GB_PIN_RIGHT,
+        PICO_GB_PIN_A, PICO_GB_PIN_B, PICO_GB_PIN_SELECT, PICO_GB_PIN_START,
+};
+static int btn_key[BTN_COUNT]; // doom key sent when pressed, 0 = released
+
+static void post_key(evtype_t type, int key) {
+    event_t ev;
+    ev.type = type;
+    ev.data1 = key;
+    ev.data2 = ev.data3 = (type == ev_keydown && key >= ' ' && key < 127) ? key : 0;
+    D_PostEvent(&ev);
+}
+
+static int button_key(int b, bool shift) {
+    if (menuactive) {
+        bool ask = messageToPrint && messageNeedsInput;
+        switch (b) {
+            case BTN_UP: return KEY_UPARROW;
+            case BTN_DOWN: return KEY_DOWNARROW;
+            case BTN_LEFT: return KEY_LEFTARROW;
+            case BTN_RIGHT: return KEY_RIGHTARROW;
+            case BTN_A: return ask ? key_menu_confirm : KEY_ENTER;
+            case BTN_B: return ask ? key_menu_abort : KEY_BACKSPACE;
+            case BTN_START: return KEY_ESCAPE;
+            default: return 0;
+        }
+    }
+    if (shift) {
+        switch (b) {
+            case BTN_UP: return KEY_TAB;
+            case BTN_DOWN: return key_speed;
+            case BTN_LEFT: return key_strafeleft;
+            case BTN_RIGHT: return key_straferight;
+            case BTN_A: return key_nextweapon;
+            case BTN_B: return key_prevweapon;
+            case BTN_START: return KEY_PAUSE;
+            default: return 0;
+        }
+    }
+    switch (b) {
+        case BTN_UP: return KEY_UPARROW;
+        case BTN_DOWN: return KEY_DOWNARROW;
+        case BTN_LEFT: return KEY_LEFTARROW;
+        case BTN_RIGHT: return KEY_RIGHTARROW;
+        case BTN_A: return key_fire;
+        case BTN_B: return key_use;
+        case BTN_START: return KEY_ESCAPE;
+        default: return 0;
+    }
+}
+
+static void gpio_buttons_init(void) {
+    for (int b = 0; b < BTN_COUNT; b++) {
+        gpio_init(btn_pin[b]);
+        gpio_set_dir(btn_pin[b], GPIO_IN);
+        gpio_pull_up(btn_pin[b]);
+    }
+    // vanilla has no weapon cycling keys; give the combos something to send
+    if (!key_nextweapon) key_nextweapon = ']';
+    if (!key_prevweapon) key_prevweapon = '[';
+}
+
+static void gpio_buttons_poll(void) {
+    bool shift = !gpio_get(btn_pin[BTN_SELECT]);
+    for (int b = 0; b < BTN_COUNT; b++) {
+        if (b == BTN_SELECT) continue;
+        bool down = !gpio_get(btn_pin[b]);
+        if (down && !btn_key[b]) {
+            int k = button_key(b, shift);
+            if (k) {
+                btn_key[b] = k;
+                post_key(ev_keydown, k);
+            }
+        } else if (!down && btn_key[b]) {
+            post_key(ev_keyup, btn_key[b]);
+            btn_key[b] = 0;
+        }
+    }
+}
+#endif
+
 #if PICO_NO_HARDWARE
 static void pico_quit(void) {
     exit(0);
@@ -516,6 +618,8 @@ void I_InputInit(void) {
     platform_key_down = pico_key_down;
     platform_key_up = pico_key_up;
     platform_quit = pico_quit;
+#elif PICO_GB_BUTTONS
+    gpio_buttons_init();
 #elif USB_SUPPORT
     tusb_init();
     irq_set_priority(USBCTRL_IRQ, 0xc0);
@@ -530,6 +634,9 @@ void I_GetEvent() {
 }
 
 void I_GetEventTimeout(int key_timeout) {
+#if PICO_GB_BUTTONS
+    gpio_buttons_poll();
+#endif
 #if PICO_ON_DEVICE && !NO_USE_UART
     if (uart_is_readable(uart_default)) {
         char c = uart_getc(uart_default);

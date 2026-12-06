@@ -1,3 +1,5 @@
+// Modified December 2026 by Praneel7015 (with an AI assistant, Anthropic's Claude)
+// for the ST7735 handheld port; see README-st7735.md.
 //
 // Copyright(C) 1993-1996 Id Software, Inc.
 // Copyright(C) 2005-2014 Simon Howard
@@ -45,6 +47,10 @@
 
 #include "pico/scanvideo.h"
 #include "pico/scanvideo/composable_scanline.h"
+#if PICO_ST7735
+#include "st7735.h"
+#include "hardware/timer.h"
+#endif
 #include "pico/multicore.h"
 #include "pico/sync.h"
 #include "pico/time.h"
@@ -58,7 +64,11 @@
 #endif
 
 #define YELLOW_SUBMARINE 0
+#if PICO_ST7735
+#define SUPPORT_TEXT 0 // ENDOOM/error text screens need scanvideo; shown black
+#else
 #define SUPPORT_TEXT 1
+#endif
 #if SUPPORT_TEXT
 typedef struct __packed {
     const char * const name;
@@ -980,6 +990,133 @@ void __no_inline_not_in_flash_func(new_frame_stuff)() {
     }
 }
 
+#if PICO_ST7735
+// ST7735 output (Pico-GB handheld). Each Doom scanline (320 px) is drawn
+// exactly as for VGA, into a local buffer; each pair of lines is averaged
+// 2x2 down to 160 px and queued for the panel's SPI DMA ring. The picture
+// is 160x100 with bars above and below (no cropping). Runs as LOW_PRIO_IRQ
+// on core 1; a timer starts a frame every 1/DOOM_ST7735_FPS s and the DMA
+// interrupt re-pends this IRQ whenever a ring line frees up.
+#ifndef DOOM_ST7735_FPS
+#define DOOM_ST7735_FPS 60
+#endif
+#define LOW_PRIO_IRQ 31
+#define ST_VIEW_W (SCREENWIDTH / 2)
+#define ST_VIEW_H (SCREENHEIGHT / 2)
+static uint32_t st_line[2][SCREENWIDTH / 2 + 2];
+static volatile bool st_frame_active;
+static int st_scanline;
+static uint st_alarm;
+static uint32_t st_next_frame_time;
+uint32_t st_frames_shown, st_frames_dropped;
+
+static inline void st_pend_fill(void) {
+    *((io_rw_32 *) (PPB_BASE + M0PLUS_NVIC_ISPR_OFFSET)) = 1u << LOW_PRIO_IRQ;
+}
+
+void __not_in_flash_func(st7735_line_sent)(void) {
+    if (st_frame_active) st_pend_fill();
+}
+
+static void __not_in_flash_func(st_frame_tick)(void) {
+    hw_clear_bits(&timer_hw->intr, 1u << st_alarm);
+    st_next_frame_time += 1000000 / DOOM_ST7735_FPS;
+    // if we fell far behind (debugger, flash save), resync instead of bursting
+    if ((int32_t)(st_next_frame_time - timer_hw->timerawl) < 100)
+        st_next_frame_time = timer_hw->timerawl + 1000000 / DOOM_ST7735_FPS;
+    timer_hw->alarm[st_alarm] = st_next_frame_time;
+    if (!st_frame_active) {
+        st_scanline = 0;
+        st_frame_active = true;
+        st_frames_shown++;
+        st_pend_fill();
+    } else {
+        st_frames_dropped++; // previous frame still going out: skip this one
+    }
+}
+
+static inline uint32_t st_spread(uint32_t p) {
+    return (p | (p << 16)) & 0x07E0F81Fu;
+}
+
+static void __not_in_flash_func(st_downsample)(uint16_t *out, const uint32_t *a, const uint32_t *b) {
+    for (int x = 0; x < ST_VIEW_W; x++) {
+        uint32_t pa = a[x], pb = b[x];
+        uint32_t s = st_spread(pa & 0xffff) + st_spread(pa >> 16) + st_spread(pb & 0xffff) + st_spread(pb >> 16);
+        s = (s >> 2) & 0x07E0F81Fu;
+        out[x] = (uint16_t)(s | (s >> 16));
+    }
+}
+#endif
+
+static void __not_in_flash_func(render_one_scanline)(uint32_t *dest, int scanline) {
+    scanline_funcs[display_video_type](dest, scanline);
+    if (display_video_type >= FIRST_VIDEO_TYPE_WITH_OVERLAYS) {
+        assert(scanline < count_of(vpatchlists->vpatch_starters));
+        int prev = 0;
+        for (int vp = vpatchlists->vpatch_starters[scanline]; vp;) {
+            int next = vpatchlists->vpatch_next[vp];
+            while (vpatchlists->vpatch_next[prev] && vpatchlists->vpatch_next[prev] < vp) {
+                prev = vpatchlists->vpatch_next[prev];
+            }
+            assert(prev != vp);
+            assert(vpatchlists->vpatch_next[prev] != vp);
+            vpatchlists->vpatch_next[vp] = vpatchlists->vpatch_next[prev];
+            vpatchlists->vpatch_next[prev] = vp;
+            prev = vp;
+            vp = next;
+        }
+        vpatchlist_t *overlays = vpatchlists->overlays[display_overlay_index];
+        prev = 0;
+        for (int vp = vpatchlists->vpatch_next[prev]; vp; vp = vpatchlists->vpatch_next[prev]) {
+            patch_t *patch = resolve_vpatch_handle(overlays[vp].entry.patch_handle);
+            int yoff = scanline - overlays[vp].entry.y;
+            if (yoff < vpatch_height(patch)) {
+                vpatchlists->vpatch_doff[vp] = draw_vpatch((uint16_t*)dest, patch, &overlays[vp],
+                                                           vpatchlists->vpatch_doff[vp]);
+                prev = vp;
+            } else {
+                vpatchlists->vpatch_next[prev] = vpatchlists->vpatch_next[vp];
+            }
+        }
+    }
+}
+
+#if PICO_ST7735
+void __not_in_flash_func(fill_scanlines)() {
+#if USE_INTERP
+    need_save = interp_in_use;
+    interp_updated = 0;
+#endif
+    while (st_frame_active && st_scanline < SCREENHEIGHT) {
+        int scanline = st_scanline;
+        uint16_t *out = NULL;
+        if (scanline & 1) {
+            out = st7735_line_try();
+            if (!out) break; // ring full: the DMA interrupt pends us again
+        }
+        if (!scanline) new_frame_stuff();
+        uint32_t *dest = st_line[scanline & 1] + 1;
+        if (display_video_type != VIDEO_TYPE_TEXT) {
+            render_one_scanline(dest, scanline);
+        } else {
+            memset(dest, 0, SCREENWIDTH * 2);
+        }
+        if (out) {
+            st_downsample(out, st_line[0] + 1, st_line[1] + 1);
+            st7735_line_commit(scanline >> 1);
+        }
+        st_scanline = scanline + 1;
+    }
+    if (st_scanline >= SCREENHEIGHT) st_frame_active = false;
+#if USE_INTERP
+    if (interp_updated && need_save) {
+        interp_restore_static(interp0, &interp0_save);
+        interp_restore_static(interp1, &interp1_save);
+    }
+#endif
+}
+#else
 void __scratch_x("scanlines") fill_scanlines() {
 #if SUPPORT_TEXT
     struct scanvideo_scanline_buffer *buffer = scanvideo_begin_scanline_generation_linked(display_video_type == VIDEO_TYPE_TEXT ? 2 : 1, false);
@@ -1004,36 +1141,7 @@ void __scratch_x("scanlines") fill_scanlines() {
         if (display_video_type != VIDEO_TYPE_TEXT) {
             // we don't have text mode -> normal transition yet, but we may for network game, so leaving this here - we would need to put the buffer pointers back
             assert (buffer->data < text_scanline_buffer_start || buffer->data >= text_scanline_buffer_start + TEXT_SCANLINE_BUFFER_TOTAL_WORDS);
-            scanline_funcs[display_video_type](buffer->data+1, scanline);
-            if (display_video_type >= FIRST_VIDEO_TYPE_WITH_OVERLAYS) {
-                assert(scanline < count_of(vpatchlists->vpatch_starters));
-                int prev = 0;
-                for (int vp = vpatchlists->vpatch_starters[scanline]; vp;) {
-                    int next = vpatchlists->vpatch_next[vp];
-                    while (vpatchlists->vpatch_next[prev] && vpatchlists->vpatch_next[prev] < vp) {
-                        prev = vpatchlists->vpatch_next[prev];
-                    }
-                    assert(prev != vp);
-                    assert(vpatchlists->vpatch_next[prev] != vp);
-                    vpatchlists->vpatch_next[vp] = vpatchlists->vpatch_next[prev];
-                    vpatchlists->vpatch_next[prev] = vp;
-                    prev = vp;
-                    vp = next;
-                }
-                vpatchlist_t *overlays = vpatchlists->overlays[display_overlay_index];
-                prev = 0;
-                for (int vp = vpatchlists->vpatch_next[prev]; vp; vp = vpatchlists->vpatch_next[prev]) {
-                    patch_t *patch = resolve_vpatch_handle(overlays[vp].entry.patch_handle);
-                    int yoff = scanline - overlays[vp].entry.y;
-                    if (yoff < vpatch_height(patch)) {
-                        vpatchlists->vpatch_doff[vp] = draw_vpatch((uint16_t*)(buffer->data + 1), patch, &overlays[vp],
-                                                                   vpatchlists->vpatch_doff[vp]);
-                        prev = vp;
-                    } else {
-                        vpatchlists->vpatch_next[prev] = vpatchlists->vpatch_next[vp];
-                    }
-                }
-            }
+            render_one_scanline(buffer->data+1, scanline);
             uint16_t *p = (uint16_t *) buffer->data;
             p[0] = video_doom_offset_raw_run;
             p[1] = p[2];
@@ -1069,8 +1177,37 @@ void __scratch_x("scanlines") fill_scanlines() {
     }
 #endif
 }
+#endif
 #pragma GCC pop_options
 
+#if PICO_ST7735
+static void core1() {
+    // panel init and every interrupt below run on core 1
+    st7735_init(24000000);
+    st7735_set_viewport((ST7735_WIDTH - ST_VIEW_W) / 2, (ST7735_HEIGHT - ST_VIEW_H) / 2,
+                        ST_VIEW_W, ST_VIEW_H, 0);
+    st7735_stream_begin();
+    // the DMA interrupt must be able to preempt the scanline renderer
+    irq_set_priority(ST7735_DMA_IRQ ? DMA_IRQ_1 : DMA_IRQ_0, 0x40);
+    irq_set_exclusive_handler(LOW_PRIO_IRQ, fill_scanlines);
+    irq_set_priority(LOW_PRIO_IRQ, 0xc0);
+    irq_set_enabled(LOW_PRIO_IRQ, true);
+
+    st_alarm = (uint)hardware_alarm_claim_unused(true);
+    irq_set_exclusive_handler(TIMER_IRQ_0 + st_alarm, st_frame_tick);
+    irq_set_priority(TIMER_IRQ_0 + st_alarm, 0x80);
+    hw_set_bits(&timer_hw->inte, 1u << st_alarm);
+    irq_set_enabled(TIMER_IRQ_0 + st_alarm, true);
+    st_next_frame_time = timer_hw->timerawl + 1000;
+    timer_hw->alarm[st_alarm] = st_next_frame_time;
+
+    sem_release(&core1_launch);
+    while (true) {
+        pd_core1_loop();
+        tight_loop_contents();
+    }
+}
+#else
 #if PICO_ON_DEVICE
 #define LOW_PRIO_IRQ 31
 #include "hardware/irq.h"
@@ -1114,6 +1251,8 @@ static void core1() {
 #endif
     }
 }
+
+#endif
 
 #if PICO_RP2350
 #include "hardware/structs/accessctrl.h"

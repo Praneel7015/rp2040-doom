@@ -1,3 +1,5 @@
+// Modified December 2026 by Praneel7015 (with an AI assistant, Anthropic's Claude)
+// for the ST7735 handheld port; see README-st7735.md.
 //
 // Copyright(C) 1993-1996 Id Software, Inc.
 // Copyright(C) 2005-2014 Simon Howard
@@ -464,11 +466,28 @@ void handle_exit_key_down(int scancode, bool shift, uint8_t *kb_buffer, int kb_l
 }
 
 uint8_t *exit_screen_kb_buffer_80;
+#if PICO_ST7735
+#include "hardware/watchdog.h"
+#if HANDHELD_APP
+#include "handheld_boot.h"
+#endif
+#endif
 void __attribute((noreturn)) I_Quit (void)
 {
     extern void D_Endoom();
 #if USE_PICO_NET
     piconet_stop();
+#endif
+#if PICO_ST7735
+    // no text screen on the handheld: go back to the loader's game list
+    // (or restart, when flashed without the loader)
+    I_StopSong();
+#if HANDHELD_APP
+    handheld_return_to_menu();
+#else
+    watchdog_reboot(0, 0, 0);
+    while (true) tight_loop_contents();
+#endif
 #endif
     D_Endoom();
     I_StopSong();

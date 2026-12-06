@@ -1,3 +1,5 @@
+// Modified December 2026 by Praneel7015 (with an AI assistant, Anthropic's Claude)
+// for the ST7735 handheld port; see README-st7735.md.
 //
 // Copyright(C) 1993-1996 Id Software, Inc.
 // Copyright(C) 2005-2014 Simon Howard
@@ -702,10 +704,12 @@ void TryRunTics(void) {
                 local_playeringame[j] = set->cmds[j].ingame;
                 lplayer_count += local_playeringame[j];
             }
+#if USE_PICO_NET
             if (net_client_connected && lplayer_count < 2) {
                 net_client_connected = false;
                 piconet_stop();
             }
+#endif
 #endif
 
 //#define DUMP_TICS PICO_BUILD

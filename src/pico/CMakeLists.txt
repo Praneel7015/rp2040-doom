@@ -1,3 +1,5 @@
+# Modified December 2026 by Praneel7015 (with an AI assistant, Anthropic's Claude)
+# for the ST7735 handheld port; see README-st7735.md.
 add_library(common_pico INTERFACE)
 target_sources(common_pico INTERFACE
         ${CMAKE_CURRENT_LIST_DIR}/i_glob.c
@@ -39,7 +41,13 @@ target_compile_definitions(common_pico INTERFACE
 )
 
 pico_generate_pio_header(common_pico ${CMAKE_CURRENT_LIST_DIR}/video_doom.pio)
-target_link_libraries(common_pico INTERFACE pico_stdlib pico_multicore pico_scanvideo_dpi)
+# Targets with DOOM_NO_SCANVIDEO set (the ST7735 handheld) keep the scanvideo
+# headers (palette pixel macros) but not its code, which owns DMA_IRQ_0.
+target_link_libraries(common_pico INTERFACE pico_stdlib pico_multicore
+        $<$<NOT:$<BOOL:$<TARGET_PROPERTY:DOOM_NO_SCANVIDEO>>>:pico_scanvideo_dpi>)
+target_include_directories(common_pico INTERFACE
+        $<TARGET_PROPERTY:pico_scanvideo_dpi,INTERFACE_INCLUDE_DIRECTORIES>
+        $<TARGET_PROPERTY:pico_scanvideo,INTERFACE_INCLUDE_DIRECTORIES>)
 
 add_library(pico_cd INTERFACE)
 if (TARGET tinyusb_host)

@@ -1,3 +1,7 @@
+// Modified December 2026 by Praneel7015 (with an AI assistant, Anthropic's Claude)
+// for the ST7735 handheld port; see README-st7735.md.
+// Only for the I2C link-cable multiplayer (USE_PICO_NET)
+#if USE_PICO_NET
 /*
  * Copyright (c) 20222 Graham Sanderson
  *
@@ -935,3 +939,4 @@ int piconet_get_lobby_state(lobby_state_t *ls) {
 }
 
 #endif
+#endif // USE_PICO_NET
