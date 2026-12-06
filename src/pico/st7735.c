@@ -100,9 +100,9 @@ static volatile bool dma_running;
 
 void __attribute__((weak)) st7735_line_sent(void) {}
 
-static inline void cs(bool v) { gpio_put(ST7735_PIN_CS, v); }
-static inline void dc(bool v) { gpio_put(ST7735_PIN_DC, v); }
-static inline void spi_bits(unsigned bits)
+static __force_inline void cs(bool v) { gpio_put(ST7735_PIN_CS, v); }
+static __force_inline void dc(bool v) { gpio_put(ST7735_PIN_DC, v); }
+static __force_inline void spi_bits(unsigned bits)
 {
     spi_set_format(ST7735_SPI, bits, SPI_CPOL_0, SPI_CPHA_0, SPI_MSB_FIRST);
 }
@@ -115,7 +115,8 @@ static void st_sync(void)
         tight_loop_contents();
 }
 
-static void cmd_raw(uint8_t c, const uint8_t *args, size_t n)
+/* also reached from the DMA IRQ (window_raw) while a flash save has XIP off */
+static void __not_in_flash_func(cmd_raw)(uint8_t c, const uint8_t *args, size_t n)
 {
     streaming = false;
     spi_bits(8);

@@ -1019,7 +1019,7 @@ void __not_in_flash_func(st7735_line_sent)(void) {
 }
 
 static void __not_in_flash_func(st_frame_tick)(void) {
-    hw_clear_bits(&timer_hw->intr, 1u << st_alarm);
+    timer_hw->intr = 1u << st_alarm; // write 1 to clear
     st_next_frame_time += 1000000 / DOOM_ST7735_FPS;
     // if we fell far behind (debugger, flash save), resync instead of bursting
     if ((int32_t)(st_next_frame_time - timer_hw->timerawl) < 100)

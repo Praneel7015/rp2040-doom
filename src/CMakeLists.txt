@@ -693,6 +693,8 @@ if (PICO_SDK)
             set(T doom_tiny${V}_st7735${L})
             add_doom_tiny(${V}_st7735${L} render_newhope)
             set_target_properties(${T} PROPERTIES DOOM_NO_SCANVIDEO 1)
+            # i_video.c still includes the scanvideo headers, one of them generated
+            add_dependencies(${T} pico_scanvideo_scanvideo_pio_h)
             target_sources(${T} PRIVATE ${CMAKE_CURRENT_LIST_DIR}/pico/st7735.c)
             target_compile_definitions(${T} PRIVATE ${DOOM_ST7735_DEFS})
             target_link_libraries(${T} PRIVATE hardware_spi hardware_watchdog)

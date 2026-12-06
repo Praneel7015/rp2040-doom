@@ -851,6 +851,9 @@ void M_SaveSelect(int choice)
     if (!strcmp(savegamestrings[choice], EMPTYSTRING))
     {
         savegamestrings[choice][0] = 0;
+#if PICO_GB_BUTTONS
+        joypadSave = true; // buttons only: no way to type a name
+#endif
 
         if (joypadSave)
         {
