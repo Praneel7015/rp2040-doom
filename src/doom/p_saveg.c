@@ -1,3 +1,5 @@
+// Modified December 2026 by Praneel7015 (with an AI assistant, Anthropic's Claude)
+// for the ST7735 handheld port (saved games on the SD card); see README-st7735.md.
 //
 // Copyright(C) 1993-1996 Id Software, Inc.
 // Copyright(C) 2005-2014 Simon Howard
@@ -2738,6 +2740,14 @@ static void __no_inline_not_in_flash_func(write_flash_elements)(const flash_writ
 //    spin_unlock(spin_lock_instance(PICO_SPINLOCK_ID_HARDWARE_CLAIM), save);
 }
 
+// set while saves are copied back from the SD card at start-up (PICO_SD_SAVES):
+// the display isn't running yet, so there is nothing to pause
+boolean p_save_no_pause;
+#if PICO_SD_SAVES
+#include "pico/sd_save.h"
+boolean p_save_card_ok; // the last save also reached the SD card
+#endif
+
 boolean __noinline P_SaveGameWriteFlashSlot(int slot, const uint8_t *buffer, uint size, uint8_t *buffer4k) {
 #define MAX_SLOTS 8
 #define SLOT_OVERHEAD 8
@@ -2763,7 +2773,7 @@ boolean __noinline P_SaveGameWriteFlashSlot(int slot, const uint8_t *buffer, uin
     if (freespace < size + SLOT_OVERHEAD) {
         return false;
     }
-    pd_start_save_pause();
+    if (!p_save_no_pause) pd_start_save_pause();
 //    printf("Need to add %p->%p (+%04x)\n", prev_slot_bottom - 4 - size, prev_slot_bottom, size + 8);
     if (last_slot > slot) {
         assert(slots[last_slot.data]);
@@ -2817,7 +2827,14 @@ boolean __noinline P_SaveGameWriteFlashSlot(int slot, const uint8_t *buffer, uin
         };
         write_flash_elements(&element, 1, element.dest, element.dest+4, buffer4k, true);
     }
-    pd_end_save_pause();
+#if PICO_SD_SAVES
+    // the copy on the SD card, while the game is still paused
+    if (!p_save_no_pause && slot < SD_SAVE_SLOTS) {
+        if (buffer) p_save_card_ok = sd_save_store(slot, buffer, size, buffer4k);
+        else sd_save_remove(slot, buffer4k);
+    }
+#endif
+    if (!p_save_no_pause) pd_end_save_pause();
     return true;
 }
 

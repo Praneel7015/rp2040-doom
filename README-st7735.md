@@ -28,9 +28,12 @@ on real hardware: it was checked in a cycle-counted RP2040 emulator (see
   and the text error screen are not shown; errors still go to the serial port
   (GP0, 115200 baud).
 
-The changes are in `src/pico/st7735.c` (new, MIT), `src/pico/i_video.c`,
+The changes are in `src/pico/st7735.c` and `src/pico/sd_save.c` (new, MIT),
+`src/pico/fatfs/` (ChaN's FatFs R0.15, its own BSD-style licence),
+`src/pico/i_video.c`,
 `src/pico/i_input.c`, `src/pico/i_system.c`, `src/pico/piconet.c`,
-`src/d_loop.c`, `src/doom/m_menu.c` and the CMake files. The rest of the
+`src/d_loop.c`, `src/doom/m_menu.c`, `src/doom/g_game.c`,
+`src/doom/p_saveg.c`, `src/doom/d_main.c` and the CMake files. The rest of the
 code and the upstream targets are unchanged.
 
 ## Controls
@@ -60,7 +63,7 @@ cmake --build build --target doom_tiny_st7735_loader
 
 | Target | For | WAD address |
 |---|---|---|
-| `doom_tiny_st7735_loader` | the SD boot loader, shareware WAD | 0x10042000 |
+| `doom_tiny_st7735_loader` | the SD boot loader, shareware WAD | 0x10044000 |
 | `doom_tiny_st7735` | flashing on its own, shareware WAD | 0x10040000 |
 | `doom_tiny_nost_st7735_loader` | the boot loader, full WADs (needs more than 2 MB of flash) | 0x1004A000 |
 | `doom_tiny_nost_st7735` | flashing on its own, full WADs | 0x10048000 |
@@ -78,20 +81,71 @@ games are not free, so bring your own.
 
    ```bash
    python3 tools/handheld/make_game_uf2.py Doom.uf2 \
-       build/src/doom_tiny_st7735_loader.uf2 doom1.whx@0x10042000
+       build/src/doom_tiny_st7735_loader.uf2 doom1.whx@0x10044000
    ```
 
 3. Hold SELECT while switching on, choose Doom, press A. The loader only
    rewrites the parts of the flash that changed.
 
-On a 2 MB Pico the shareware game uses 1.97 MB of flash, which leaves about
-26 KB for saved games (they are kept in flash, after the WAD). Installing
-another game over Doom (for example a large Game Boy ROM) can overwrite them.
+On a 2 MB Pico the shareware game uses 1.98 MB of flash, which leaves about
+18 KB of flash for saved games, after the WAD. They are also on the SD card
+(see below), so another game installed over Doom doesn't lose them.
 
 ### On its own
 
 Flash `doom_tiny_st7735.uf2`, then the WAD at 0x10040000, for example with
 `picotool load -v -t bin doom1.whx -o 0x10040000`.
+
+## Saved games on the SD card
+
+Every save is written to flash (where Doom loads it from) and to the SD card
+in the display module's slot, as `SAVES/<WAD>/SLOT0.DSG` to `SLOT5.DSG`.
+`<WAD>` is up to 4 letters of the WAD's name and 4 digits of its checksum
+(e.g. `DOOM1A2B`), so every WAD has its own saves.
+
+At start-up Doom compares flash and card:
+
+* a save the flash lost (another game, e.g. a big Game Boy ROM, was installed
+  over it) is copied back from the card;
+* a save only in flash, or different in flash (it was made with no card in, or
+  the card failed), is copied to the card: the flash copy is the newer one.
+
+So you can play Doom, switch to a Game Boy game, and find your saves again
+when you come back. Notes:
+
+* No card, or the card fails: the game still saves to flash and says
+  "saved, but not to the sd card". The save reaches the card at the next
+  start-up with a card in, unless another game overwrites it first.
+* Doom keeps the flash saves of one WAD at a time. Starting a different WAD
+  drops the old WAD's flash saves; its card copies stay in its folder.
+* The flash has room for about 18 KB of saves. If the card holds more than
+  fits, the rest is skipped (lowest slot numbers first are restored).
+* A save is written to `SLOTn.TMP` first and then renamed, so pulling the card
+  or the power while saving doesn't destroy the previous save.
+* Clearing a slot (offered when the flash is full) deletes its file on the
+  card too.
+* The files are this port's compressed save format, not the PC game's.
+
+## Other WADs
+
+The WAD has to be in flash (Doom reads it directly from there), so each WAD
+becomes its own `.uf2` for the card: the same Doom build packed with a
+different WAD, e.g. `Doom.uf2` and `Freedoom.uf2`. The boot loader only
+rewrites the sectors that differ, and every WAD has its own save folder.
+
+What can work:
+
+* Converting is done on a PC with `whd_gen`, as upstream describes. Upstream
+  only tested id's own WADs; others "may work".
+* It has to fit: the shareware Doom fills a 2 MB Pico. The full *Ultimate
+  Doom*, *Doom II* or Freedoom need the `nost` build and a board with 8-16 MB
+  of flash (there are RP2040 boards in the Pico's shape with 16 MB; the boot
+  loader detects the flash size).
+* `whd_gen` takes one WAD: a PWAD (a mod) has to be merged into its IWAD
+  first, for example with SLADE.
+* Only "vanilla" maps work: no Boom, MBF, ZDoom or GZDoom features, and
+  within the original engine's limits. `myhouse.wad`, for example, needs
+  GZDoom and cannot run here.
 
 ## Display tuning
 
@@ -121,5 +175,6 @@ window, pixel count). Results at 270 MHz:
 ## Licence
 
 GPL-2.0, like upstream (see `COPYING.md`). `src/pico/st7735.c`,
-`src/pico/st7735.h`, `src/pico/handheld/` and `tools/handheld/` are MIT and
-can be reused on their own.
+`src/pico/st7735.h`, `src/pico/sd_save.c`, `src/pico/sd_save.h`,
+`src/pico/handheld/` and `tools/handheld/` are MIT and can be reused on their
+own. `src/pico/fatfs/` is FatFs by ChaN under its own licence (in `ff.c`).

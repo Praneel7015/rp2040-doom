@@ -1,3 +1,5 @@
+// Modified December 2026 by Praneel7015 (with an AI assistant, Anthropic's Claude)
+// for the ST7735 handheld port (saved games on the SD card); see README-st7735.md.
 //
 // Copyright(C) 1993-1996 Id Software, Inc.
 // Copyright(C) 2005-2014 Simon Howard
@@ -1950,6 +1952,11 @@ void G_DoSaveGame (void)
     gameaction = ga_nothing;
     if (resume) {
         players[consoleplayer].message = DEH_String(GGSAVED);
+#if PICO_SD_SAVES
+        extern boolean p_save_card_ok;
+        if (!p_save_card_ok)
+            players[consoleplayer].message = "saved, but not to the sd card";
+#endif
     }
 
 #if !NO_RDRAW

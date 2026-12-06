@@ -1,3 +1,5 @@
+// Modified December 2026 by Praneel7015 (with an AI assistant, Anthropic's Claude)
+// for the ST7735 handheld port (saved games on the SD card); see README-st7735.md.
 //
 // Copyright(C) 1993-1996 Id Software, Inc.
 // Copyright(C) 2005-2014 Simon Howard
@@ -79,6 +81,9 @@
 #endif
 
 #include "d_main.h"
+#if PICO_SD_SAVES
+#include "pico/sd_save.h"
+#endif
 #if PICO_BUILD
 #include "i_picosound.h"
 #if USB_SUPPORT
@@ -2037,6 +2042,11 @@ void D_DoomMain (void)
 
     DEH_printf("M_Init: Init miscellaneous info.\n");
     M_Init ();
+
+#if PICO_SD_SAVES
+    // saved games on the SD card back into the flash slots
+    sd_save_sync_at_boot();
+#endif
 
     DEH_printf("R_Init: Init DOOM refresh daemon - ");
     R_Init ();
