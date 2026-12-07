@@ -11,6 +11,14 @@ Written with the help of an AI assistant (Anthropic's Claude). Not yet tested
 on real hardware: it was checked in a cycle-counted RP2040 emulator (see
 "Testing" below).
 
+## Download
+
+Ready-made files are on the [releases page](https://github.com/Praneel7015/rp2040-doom/releases/latest):
+`Doom.uf2` (shareware Doom for the SD boot loader), `Doom-standalone.uf2`, Doom without a WAD for custom WADs, and `whd_gen` for Linux. The SD boot loader itself (`handheld_loader.uf2`) is in the
+[Pico-GB release](https://github.com/Praneel7015/Pico-GB/releases/latest).
+
+Every push is built by GitHub Actions (`.github/workflows/handheld.yml`), and a tag like `st7735-v1.0` publishes a release. To build the same files on a PC (arm-none-eabi-gcc and pico-sdk 2.1.1, pico-extras): `PICO_SDK_PATH=/path/to/pico-sdk PICO_EXTRAS_PATH=/path/to/pico-extras .github/scripts/build-handheld.sh` puts them in `dist/`.
+
 ## What's different from upstream
 
 * **Display.** Doom draws its 320x200 picture exactly as for VGA, one scanline
@@ -225,7 +233,12 @@ It:
    packs it with the right Doom build (`build-st/src/..._loader.uf2`) into
    the `.uf2`.
 
-Build `whd_gen` once (it doesn't need SDL):
+Without building anything: download `doom_tiny_nost_st7735_loader.uf2` and
+`whd_gen-linux-x86_64` from the releases page, `chmod +x` the latter, and
+pass them with `--doom` and `--whd-gen`. Run the tool from a copy of this
+repository (it reads the engine's thing list from `src/doom/info.c`).
+
+Or build `whd_gen` yourself (it doesn't need SDL):
 
 ```bash
 mkdir -p build-native/whd/o && cd build-native/whd

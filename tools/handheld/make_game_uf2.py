@@ -2,7 +2,10 @@
 """Pack an app .uf2 and data files (e.g. a Doom WAD) into one .uf2 for the
 Pico handheld boot loader's SD card.
 
-    make_game_uf2.py OUT.uf2 APP.uf2 [DATA.bin@ADDRESS ...]
+    make_game_uf2.py [--standalone] OUT.uf2 APP.uf2 [DATA.bin@ADDRESS ...]
+
+--standalone: the app is flashed on its own (starts at 0x10000000), not
+behind the boot loader.
 
     make_game_uf2.py Doom.uf2 doom_tiny_st7735_loader.uf2 doom1.whx@0x10044000
 
@@ -36,11 +39,15 @@ def read_uf2(path):
 
 
 def main():
-    if len(sys.argv) < 3:
+    args = sys.argv[1:]
+    standalone = args[:1] == ['--standalone']   # an app flashed without the loader
+    if standalone:
+        args = args[1:]
+    if len(args) < 2:
         sys.exit(__doc__)
-    out_path, app = sys.argv[1], sys.argv[2]
+    out_path, app = args[0], args[1]
     chunks = read_uf2(app)
-    for spec in sys.argv[3:]:
+    for spec in args[2:]:
         path, _, addr = spec.rpartition('@')
         if not path:
             sys.exit(f'{spec}: give FILE@ADDRESS')
@@ -53,7 +60,7 @@ def main():
         if a + len(d) > b:
             sys.exit(f'overlap at 0x{b:08x}: the data runs into the app (or each other)')
     low = chunks[0][0]
-    if low < APP_BASE:
+    if low < APP_BASE and not standalone:
         sys.exit(f'{app} starts at 0x{low:08x}: build it for the loader (0x{APP_BASE:08x})')
     with open(out_path, 'wb') as f:
         for n, (addr, d) in enumerate(chunks):
