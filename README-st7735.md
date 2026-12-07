@@ -126,26 +126,128 @@ when you come back. Notes:
   card too.
 * The files are this port's compressed save format, not the PC game's.
 
-## Other WADs
+## Other WADs and mods (custom WADs)
 
-The WAD has to be in flash (Doom reads it directly from there), so each WAD
-becomes its own `.uf2` for the card: the same Doom build packed with a
-different WAD, e.g. `Doom.uf2` and `Freedoom.uf2`. The boot loader only
-rewrites the sectors that differ, and every WAD has its own save folder.
+Doom reads its WAD straight from flash; a 264 KB microcontroller can't load
+one from the SD card at play time. So each game or mod becomes its own
+`.uf2` for the card, made on a PC: the same Doom build packed with that WAD
+(e.g. `Doom.uf2`, `MyMod.uf2`). The boot loader only
+rewrites the flash sectors that differ, and every WAD gets its own save
+folder on the card.
 
-What can work:
+### What can run
 
-* Converting is done on a PC with `whd_gen`, as upstream describes. Upstream
-  only tested id's own WADs; others "may work".
-* It has to fit: the shareware Doom fills a 2 MB Pico. The full *Ultimate
-  Doom*, *Doom II* or Freedoom need the `nost` build and a board with 8-16 MB
-  of flash (there are RP2040 boards in the Pico's shape with 16 MB; the boot
-  loader detects the flash size).
-* `whd_gen` takes one WAD: a PWAD (a mod) has to be merged into its IWAD
-  first, for example with SLADE.
-* Only "vanilla" maps work: no Boom, MBF, ZDoom or GZDoom features, and
-  within the original engine's limits. `myhouse.wad`, for example, needs
-  GZDoom and cannot run here.
+RP2040 Doom is the original ("vanilla") Doom engine, fitted into a
+microcontroller. A mod can run if it is:
+
+* **a vanilla mod**: plain `.wad` maps, textures, sprites, sounds and music
+  for Doom or Doom II, within the original engine's limits. Most classic
+  1990s and "vanilla-compatible" community WADs are like this;
+* **for an IWAD you have**: `doom.wad` (Ultimate Doom), `doom2.wad`, or the
+  free `freedoom1.wad` / `freedoom2.wad` ([freedoom.github.io](https://freedoom.github.io)).
+  The shareware `doom1.wad` can't be modified (id's licence; the engine
+  refuses too);
+* **small enough for the flash**: see the table below;
+* **made of levels about the size of id's own**: see "Memory" below. This
+  is the limit most modern mods hit.
+
+What can't run, whatever is done to it: mods for Boom/MBF ("limit-removing",
+"Boom-compatible", "MBF21"), ZDoom, GZDoom or Eternity; `.pk3` files; UDMF
+maps; ZScript/DECORATE/ACS. DeHackEd patches are not supported in this
+build: the tool says so and builds the rest, but the mod's text and
+monster/weapon changes are left out, which breaks mods that rely on them.
+**`myhouse.wad`**
+needs GZDoom (UDMF maps, ZScript, scripted 3D scenes) and is far beyond any
+microcontroller.
+
+### Flash size
+
+| Board | What fits |
+|---|---|
+| Raspberry Pi Pico (2 MB) | the shareware Doom only (1.98 MB); small mods for it are not allowed (id's licence) |
+| RP2040 board with 8 MB | Ultimate Doom or Doom II, according to upstream (not tested here) |
+| RP2040 board with 16 MB | everything that fits in memory (below) |
+
+`build` prints the converted size and refuses if it doesn't fit. The boot
+loader and Doom find the flash size by themselves. An RP2040 board with
+more flash and the Pico's pin-out can replace the Pico on the handheld;
+check the board's pin-out (and that it is an RP2040, not an RP2350) first.
+
+### Memory: the real limit
+
+Flash holds the WAD, but a level is played out of the RP2040's RAM, and
+after the screen buffers and the engine this build has **about 56 KB for
+a level**. id's levels were made for 4 MB PCs, and upstream fitted them in
+by storing everything compactly; bigger modern levels don't fit, however
+much flash the board has.
+
+Measured in the emulator: id's shareware E1M1 (138 things, 475 lines) runs;
+**Freedoom's E1M1 (292 things, 1175 lines) runs out of memory while
+loading**, and since Freedoom's title screen plays a demo of its levels,
+a Freedoom `.uf2` stops a few seconds after start-up. Freedoom (both
+phases) is therefore **not playable** on this port. `check` and `build` list
+the levels that are bigger than Freedoom's E1M1 (will stop) and those
+bigger than id's E1M1 (untested, may stop).
+
+Mods that are likely to work: replacement graphics, sounds and music for
+the IWAD's levels, and small vanilla levels in the style of the 1990s.
+
+### Making the .uf2: `tools/handheld/doom_wad.py`
+
+One command checks, merges, converts and packs:
+
+```bash
+# can these WADs work? (lists every problem it finds)
+python3 tools/handheld/doom_wad.py check freedoom2.wad mymod.wad
+
+# make the .uf2 for a 16 MB board
+python3 tools/handheld/doom_wad.py build freedoom2.wad mymod.wad \
+        -o MyMod.uf2 --flash-mb 16
+```
+
+It:
+
+1. refuses what can't run (above) and says why: map formats, ZDoom code,
+   Boom line and sector types, sector types the original engine stops on,
+   thing types it doesn't know or whose graphics are missing (e.g. Doom II
+   monsters on Doom 1), a Doom II map on a Doom 1 IWAD, PNG graphics; and
+   warns about levels too big for the memory;
+2. merges the mods into the IWAD in order, like Chocolate Doom's `-merge`
+   (maps, sprites, flats, patches, music and sounds replace or add to the
+   IWAD's);
+3. converts what the engine can't read: MIDI music to Doom's MUS format
+   (within the device's 22-note limit), MUS music that would break the
+   conversion is repaired, WAV sounds to Doom's sound format at up to
+   22 kHz; OGG/MP3/MOD music becomes silence (it says which);
+4. runs `whd_gen` (the compact format for 2 MB boards, the larger one
+   otherwise) and explains its errors;
+5. checks the result fits with at least 32 KB left for saved games, and
+   packs it with the right Doom build (`build-st/src/..._loader.uf2`) into
+   the `.uf2`.
+
+Build `whd_gen` once (it doesn't need SDL):
+
+```bash
+mkdir -p build-native/whd/o && cd build-native/whd
+for f in tiny_huff musx_decoder image_decoder adpcm-xq/adpcm-lib; do
+  gcc -O2 -DIS_WHD_GEN=1 -I../../src -I../../src/doom -I../../src/whd_gen \
+      -I../../src/adpcm-xq -c ../../src/$f.c -o o/$(basename $f).o; done
+g++ -O2 -std=c++17 -DIS_WHD_GEN=1 -I../../src -I../../src/doom -I../../src/whd_gen \
+    -I../../src/adpcm-xq -include cstdint -include cstring \
+    ../../src/whd_gen/{whd_gen,mus2seq,huff,lodepng,compress_mus,wad}.cpp o/*.o -o whd_gen
+```
+
+Notes:
+
+* Converting a full game takes about 20 s. The `.uf2` is about twice the
+  converted size (32 MB for Freedoom), and the boot loader takes a few
+  minutes to flash a big WAD the first time (later only changed sectors).
+* Saved games are per WAD: `SAVES/<4 letters><checksum>`, where the letters
+  come from the IWAD's name (`DOOM`, `FREE`, ...) and the checksum differs
+  for every mod.
+* Passing the checks doesn't guarantee a level plays: see "Memory". The
+  tool was tested with Freedoom (converts and starts, then runs out of
+  memory as described) and with small test mods.
 
 ## Display tuning
 
