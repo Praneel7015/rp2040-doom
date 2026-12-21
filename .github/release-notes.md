@@ -10,7 +10,7 @@ Doom (kilograham's RP2040 Doom) for the Pico-GB handheld with a 1.8" ST7735 disp
 **Getting started (SD card):**
 1. Flash `handheld_loader.uf2` from the [Pico-GB release](https://github.com/Praneel7015/Pico-GB/releases/latest) once: hold BOOTSEL, plug in USB, drop the file on the RPI-RP2 drive.
 2. Copy `Doom.uf2` and your games to the root folder of a FAT32 SD card.
-3. Switch on while holding SELECT, choose a game, press A.
+3. Switch on, choose a game from the list, press A.
 
 Other WADs and mods: see "Other WADs and mods" in [README-st7735.md](https://github.com/Praneel7015/rp2040-doom/blob/st7735/README-st7735.md). Only vanilla mods with levels about the size of id's own fit in the RP2040's memory (Freedoom's levels don't; myhouse.wad needs GZDoom).
 

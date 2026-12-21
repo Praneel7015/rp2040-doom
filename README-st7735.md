@@ -92,7 +92,7 @@ games are not free, so bring your own.
        build/src/doom_tiny_st7735_loader.uf2 doom1.whx@0x10044000
    ```
 
-3. Hold SELECT while switching on, choose Doom, press A. The loader only
+3. Switch on, choose Doom from the list, press A. The loader only
    rewrites the parts of the flash that changed.
 
 On a 2 MB Pico the shareware game uses 1.98 MB of flash, which leaves about
@@ -267,8 +267,9 @@ Notes:
 The display code reads the same settings as the Game Boy build. Add them to
 `DOOM_ST7735_DEFS` in `src/CMakeLists.txt`:
 
-* `ST7735_MADCTL=0x68` if the picture is upside down; toggle 0x08 (`0xA0`,
-  `0x60`) if red and blue are swapped.
+* `ST7735_MADCTL=0xA8` if the picture is upside down. The default, `0x68`,
+  puts the module's SD slot on top. Toggle 0x08 (`0x60`, `0xA0`) if red and
+  blue are swapped.
 * `ST7735_INVERT=1` if the colours look like a negative.
 * `ST7735_XOFF=1 ST7735_YOFF=2` if there is a line of garbage on one edge.
 * `DOOM_ST7735_FPS` sets the panel refresh (default 60).
