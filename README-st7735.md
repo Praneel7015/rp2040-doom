@@ -267,9 +267,9 @@ Notes:
 The display code reads the same settings as the Game Boy build. Add them to
 `DOOM_ST7735_DEFS` in `src/CMakeLists.txt`:
 
-* `ST7735_MADCTL=0xA8` if the picture is upside down. The default, `0x68`,
-  puts the module's SD slot on top. Toggle 0x08 (`0x60`, `0xA0`) if red and
-  blue are swapped.
+* `ST7735_MADCTL=0xA0` if the picture is upside down. The default, `0x60`,
+  puts the module's SD slot on top. Set bit 0x08 (`0x68`, `0xA8`) if red and
+  blue are swapped (yellow shows as cyan).
 * `ST7735_INVERT=1` if the colours look like a negative.
 * `ST7735_XOFF=1 ST7735_YOFF=2` if there is a line of garbage on one edge.
 * `DOOM_ST7735_FPS` sets the panel refresh (default 60).

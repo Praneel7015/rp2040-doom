@@ -1,5 +1,7 @@
 Doom (kilograham's RP2040 Doom) for the Pico-GB handheld with a 1.8" ST7735 display: 160x100 picture, I2S sound, saved games on the SD card.
 
+**New in this release:** the picture is the right way up with the display module's SD slot on top, colours are in RGB order (on BGR panels yellow shows as cyan: build with `ST7735_MADCTL=0x68`), and the boot loader shows its game list at every power-on (no more holding SELECT).
+
 | File | What it is |
 |---|---|
 | `Doom.uf2` | shareware Doom (episode 1) for the SD-card boot loader: copy it to the SD card |
@@ -16,4 +18,4 @@ Other WADs and mods: see "Other WADs and mods" in [README-st7735.md](https://git
 
 The shareware WAD inside `Doom.uf2` is id Software's, under its shareware licence (as in upstream); the code is GPL-2.0.
 
-Built by GitHub Actions from this tag. Tested on an RP2040 emulator with a model of the display; not yet on real hardware, so please report problems in the issues. Written with the help of an AI assistant (Anthropic's Claude).
+Built by GitHub Actions from this tag. Tested on real hardware (a Raspberry Pi Pico on a breadboard with the red 1.8" ST7735 module (microSD slot on the back) and a 2 GB card) through the boot loader. Please report problems in the issues. Written with the help of an AI assistant (Anthropic's Claude).
